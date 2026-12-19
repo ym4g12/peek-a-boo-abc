@@ -1,52 +1,93 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { TopNav } from './components/common/TopNav';
-import { FeedMonsterMode } from './components/modes/FeedMonsterMode';
-import { PeekABooMode } from './components/modes/PeekABooMode';
-import { SingTapMode } from './components/modes/SingTapMode';
+import { HomeHub } from './components/home/HomeHub';
+import { AbcParkMode } from './components/modes/AbcParkMode';
+import { AnimalsVehiclesMode } from './components/modes/AnimalsVehiclesMode';
+import { ColorShapeSizeMode } from './components/modes/ColorShapeSizeMode';
+import { CountingMode } from './components/modes/CountingMode';
+import { DailyHabitsMode } from './components/modes/DailyHabitsMode';
+import { EmotionsBodyMode } from './components/modes/EmotionsBodyMode';
+import { MusicStampMode } from './components/modes/MusicStampMode';
 import { SleepyOverlay } from './components/modes/SleepyOverlay';
 import { ParentStudioModal } from './components/parent/ParentStudioModal';
 import { AppStoreProvider, useAppStore } from './hooks/useAppStore';
 import { useSleepTimer } from './hooks/useSleepTimer';
 import { audioManager } from './services/audioManager';
-import type { PlayMode } from './types';
+import type { ModuleId, PlayMode } from './types';
 
-const PeekABooShell: React.FC = () => {
+const WonderParkShell: React.FC = () => {
   const { settings } = useAppStore();
-  const [mode, setMode] = useState<PlayMode>('peekaboo');
+  // When parent enables only 1 module, directly enter it without extra tap
+  const [activeModule, setActiveModule] = useState<ModuleId | null>(() =>
+    settings.enabledModules.length === 1 ? settings.enabledModules[0] : null,
+  );
+  const [abcSubMode, setAbcSubMode] = useState<PlayMode>('peekaboo');
   const [parentOpen, setParentOpen] = useState(false);
+  const prevEnabledCountRef = useRef(settings.enabledModules.length);
 
   const {
     isSleepy,
-    recordLetterCompleted,
+    recordRoundCompleted,
     checkPendingSleep,
     resetSession,
     triggerSleepNow,
   } = useSleepTimer(settings.sleepLimit, parentOpen);
 
-  // Unlock iOS Safari AudioContext on very first touch/click anywhere
+  // Unlock iOS Safari / mobile AudioContext & HTMLAudio safely on real user gestures
   useEffect(() => {
-    const unlockOnce = () => audioManager.unlock();
-    window.addEventListener('pointerdown', unlockOnce, { passive: true });
-    window.addEventListener('touchstart', unlockOnce, { passive: true });
+    const unlockFromGesture = () => audioManager.unlock(true);
+    window.addEventListener('pointerdown', unlockFromGesture, { passive: true });
+    window.addEventListener('touchstart', unlockFromGesture, { passive: true });
     return () => {
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('touchstart', unlockOnce);
+      window.removeEventListener('pointerdown', unlockFromGesture);
+      window.removeEventListener('touchstart', unlockFromGesture);
     };
   }, []);
 
   // Keep page title personalized with babyName
   useEffect(() => {
-    document.title = `Peek-a-Boo ABC · ${settings.babyName}`;
+    document.title = `Wonder Park · ${settings.babyName}`;
   }, [settings.babyName]);
 
-  const handleSelectMode = (nextMode: PlayMode) => {
+  // Synchronize activeModule when parent changes enabledModules in Parent Studio
+  useEffect(() => {
+    const enabled = settings.enabledModules;
+    if (enabled.length === 1) {
+      setActiveModule(enabled[0]);
+    } else if (
+      (activeModule !== null && !enabled.includes(activeModule)) ||
+      prevEnabledCountRef.current === 1
+    ) {
+      setActiveModule(null);
+    }
+    prevEnabledCountRef.current = enabled.length;
+  }, [settings.enabledModules, activeModule]);
+
+  const handleEnterModule = (moduleId: ModuleId) => {
     audioManager.stopSpeech();
-    setMode(nextMode);
+    setActiveModule(moduleId);
+    checkPendingSleep();
+  };
+
+  const handleGoHome = () => {
+    audioManager.stopSpeech();
+    if (settings.enabledModules.length === 1) {
+      setActiveModule(settings.enabledModules[0]);
+    } else {
+      setActiveModule(null);
+    }
+    checkPendingSleep();
+  };
+
+  const handleSelectAbcSubMode = (nextMode: PlayMode) => {
+    audioManager.stopSpeech();
+    setAbcSubMode(nextMode);
     checkPendingSleep();
   };
 
   const isGameSuspended = parentOpen || isSleepy;
+  const showHomeButton = settings.enabledModules.length > 1;
 
   return (
     <div className="storybook-bg relative flex h-full w-full flex-col overflow-hidden">
@@ -61,8 +102,11 @@ const PeekABooShell: React.FC = () => {
       />
 
       <TopNav
-        activeMode={mode}
-        onSelectMode={handleSelectMode}
+        activeModule={activeModule}
+        abcSubMode={abcSubMode}
+        showHomeButton={showHomeButton}
+        onGoHome={handleGoHome}
+        onSelectAbcSubMode={handleSelectAbcSubMode}
         onOpenParentStudio={() => {
           audioManager.stopSpeech();
           setParentOpen(true);
@@ -70,27 +114,60 @@ const PeekABooShell: React.FC = () => {
       />
 
       <main className="relative z-10 flex flex-1 flex-col overflow-hidden">
-        {mode === 'peekaboo' && (
-          <PeekABooMode
-            onLetterCompleted={recordLetterCompleted}
+        {activeModule === null && <HomeHub onEnterModule={handleEnterModule} />}
+
+        {activeModule === 'abc' && (
+          <AbcParkMode
+            subMode={abcSubMode}
+            onRoundCompleted={recordRoundCompleted}
             isSuspended={isGameSuspended}
           />
         )}
-        {mode === 'monster' && (
-          <FeedMonsterMode
-            onLetterCompleted={recordLetterCompleted}
+
+        {activeModule === 'color_shape' && (
+          <ColorShapeSizeMode
+            onRoundCompleted={recordRoundCompleted}
             isSuspended={isGameSuspended}
           />
         )}
-        {mode === 'sing' && (
-          <SingTapMode
-            onLetterCompleted={recordLetterCompleted}
+
+        {activeModule === 'counting' && (
+          <CountingMode
+            onRoundCompleted={recordRoundCompleted}
+            isSuspended={isGameSuspended}
+          />
+        )}
+
+        {activeModule === 'habits' && (
+          <DailyHabitsMode
+            onRoundCompleted={recordRoundCompleted}
+            isSuspended={isGameSuspended}
+          />
+        )}
+
+        {activeModule === 'emotions_body' && (
+          <EmotionsBodyMode
+            onRoundCompleted={recordRoundCompleted}
+            isSuspended={isGameSuspended}
+          />
+        )}
+
+        {activeModule === 'animals_vehicles' && (
+          <AnimalsVehiclesMode
+            onRoundCompleted={recordRoundCompleted}
+            isSuspended={isGameSuspended}
+          />
+        )}
+
+        {activeModule === 'music_stamp' && (
+          <MusicStampMode
+            onRoundCompleted={recordRoundCompleted}
             isSuspended={isGameSuspended}
           />
         )}
       </main>
 
-      {/* Mechanism 4: Sleepy Time gentle farewell overlay */}
+      {/* Global Sleepy Time gentle farewell overlay */}
       <AnimatePresence>
         {isSleepy && <SleepyOverlay onParentWakeUp={resetSession} />}
       </AnimatePresence>
@@ -109,7 +186,7 @@ const PeekABooShell: React.FC = () => {
 
 export const App: React.FC = () => (
   <AppStoreProvider>
-    <PeekABooShell />
+    <WonderParkShell />
   </AppStoreProvider>
 );
 

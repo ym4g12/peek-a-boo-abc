@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Camera, Check, Mic, Moon, RotateCcw } from 'lucide-react';
+import { Camera, Check, Globe, Mic, Moon, RotateCcw } from 'lucide-react';
 import { ALL_LETTERS, STARTER_LETTERS } from '../../data/defaults';
 import { getDisplayWord, LETTERS_MAP } from '../../data/letters';
 import { useAppStore } from '../../hooks/useAppStore';
-import type { LetterId, SleepLimit } from '../../types';
+import type { CountingMax, LanguageMode, LetterId, SleepLimit } from '../../types';
 import { LetterEditorDrawer } from './LetterEditorDrawer';
 
 interface GeneralSettingsTabProps {
@@ -15,8 +15,14 @@ const SLEEP_OPTIONS: Array<{ value: SleepLimit; label: string }> = [
   { value: '3min', label: '3 分钟' },
   { value: '5min', label: '5 分钟' },
   { value: '8min', label: '8 分钟' },
-  { value: '6letters', label: '6 个字母' },
+  { value: '6letters', label: '6 轮互动' },
   { value: 'unlimited', label: '不限制' },
+];
+
+const LANGUAGE_OPTIONS: Array<{ value: LanguageMode; title: string; sub: string }> = [
+  { value: 'bilingual', title: '双语启蒙', sub: '先英后中 EN+ZH' },
+  { value: 'en', title: '纯英文', sub: 'English Only' },
+  { value: 'zh', title: '纯中文', sub: '中文语音' },
 ];
 
 export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
@@ -42,14 +48,43 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Baby Name + Monster Choices + Sleep Limit */}
+      {/* Language Mode + Baby Name + Difficulty + Sleep Limit */}
       <section className="rounded-3xl border-2 border-[#EFE3CE] bg-white p-4 space-y-4">
+        {/* Global Language Mode */}
+        <div>
+          <p className="flex items-center gap-1.5 font-display text-base font-bold text-ink">
+            <Globe className="h-4 w-4 text-[#4A89C7]" />
+            <span>全局语音语言模式</span>
+          </p>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const active = settings.languageMode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => updateSettings({ languageMode: opt.value })}
+                  className={`flex flex-col items-center rounded-xl border-2 px-2 py-2.5 text-center transition-colors ${
+                    active
+                      ? 'border-[#4A89C7] bg-[#E6F2FC] text-[#285E94]'
+                      : 'border-[#EFE3CE] bg-[#FFFCF6] text-ink-soft'
+                  }`}
+                >
+                  <span className="font-display text-sm font-bold">{opt.title}</span>
+                  <span className="mt-0.5 text-[11px] opacity-80">{opt.sub}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Baby Name */}
         <div>
           <label
             htmlFor="baby-name-input"
             className="block font-display text-base font-bold text-ink"
           >
-            宝宝英文小名
+            宝宝小名
           </label>
           <div className="mt-1.5 flex gap-2">
             <input
@@ -71,10 +106,13 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
           </div>
         </div>
 
-        {/* Feed the Monster option count */}
+        {/* Choice count (applies to Feed Monster, Color/Shape & Animals/Vehicles) */}
         <div>
           <p className="font-display text-base font-bold text-ink">
-            喂小怪兽卡片数量
+            辨物/配对卡片数量
+          </p>
+          <p className="text-xs text-ink-soft">
+            同时作用于「喂怪兽」「颜色形状」「动物与交通工具」
           </p>
           <div className="mt-2 grid grid-cols-2 gap-2.5">
             {([2, 3] as const).map((cnt) => {
@@ -97,11 +135,37 @@ export const GeneralSettingsTab: React.FC<GeneralSettingsTabProps> = ({
           </div>
         </div>
 
+        {/* Counting difficulty (1-3 vs 1-5) */}
+        <div>
+          <p className="font-display text-base font-bold text-ink">
+            快乐数感难度范围
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-2.5">
+            {([3, 5] as CountingMax[]).map((maxVal) => {
+              const active = settings.countingMax === maxVal;
+              return (
+                <button
+                  key={maxVal}
+                  type="button"
+                  onClick={() => updateSettings({ countingMax: maxVal })}
+                  className={`rounded-xl border-2 px-2 py-2.5 font-display text-xs sm:text-sm font-bold transition-colors ${
+                    active
+                      ? 'border-[#D96459] bg-[#FDECE9] text-[#A83E35]'
+                      : 'border-[#EFE3CE] bg-[#FFFCF6] text-ink-soft'
+                  }`}
+                >
+                  {maxVal === 3 ? '1 – 3（推荐低龄）' : '1 – 5（进阶数数）'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Sleepy time anti-addiction setting */}
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-display text-base font-bold text-ink">
-              晚安告别时长（防沉迷）
+              全局晚安告别时长（防沉迷）
             </p>
             <div className="flex shrink-0 items-center gap-1.5">
               <button

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { ALL_LETTERS, GLOBAL_PRAISE_SLOTS } from '../data/defaults';
+import { ALL_LETTERS, GLOBAL_PRAISE_SLOTS, MAX_HOME_MODULES } from '../data/defaults';
+import { ALL_MODULE_IDS } from '../data/modules';
 import {
   deleteMediaBlob,
   getMediaBlob,
@@ -7,18 +8,29 @@ import {
   letterPraiseKey,
   listMediaKeys,
   loadSettings,
+  MODULE_AUDIO_PREFIX,
+  MODULE_PHOTO_PREFIX,
+  moduleAudioKey,
+  modulePhotoKey,
+  normalizeSettings,
   photoKey,
   saveSettings,
   setMediaBlob,
   wordAudioKey,
 } from '../services/storage';
-import type { AppSettings, LetterId, MediaRegistry } from '../types';
+import type { AppSettings, LetterId, MediaRegistry, ModuleId } from '../types';
+
+export type ToggleModuleResult = {
+  ok: boolean;
+  reason?: 'max' | 'min';
+};
 
 interface AppStoreContextValue {
   settings: AppSettings;
   media: MediaRegistry;
   isMediaLoaded: boolean;
   updateSettings: (patch: Partial<AppSettings>) => void;
+  toggleHomeModule: (moduleId: ModuleId) => ToggleModuleResult;
   toggleLetter: (letter: LetterId) => void;
   setUnlockedLetters: (letters: LetterId[]) => void;
   setCustomWord: (letter: LetterId, word: string) => void;
@@ -30,6 +42,10 @@ interface AppStoreContextValue {
   removeLetterPraiseAudio: (letter: LetterId) => Promise<void>;
   saveGlobalPraiseAudio: (slotId: string, blob: Blob) => Promise<void>;
   removeGlobalPraiseAudio: (slotId: string) => Promise<void>;
+  saveModulePhoto: (assetId: string, blob: Blob) => Promise<void>;
+  removeModulePhoto: (assetId: string) => Promise<void>;
+  saveModuleAudio: (assetId: string, blob: Blob) => Promise<void>;
+  removeModuleAudio: (assetId: string) => Promise<void>;
   reloadFromBackup: (nextSettings: AppSettings) => Promise<void>;
 }
 
@@ -40,19 +56,28 @@ const EMPTY_MEDIA: MediaRegistry = {
   wordAudioLetters: [],
   letterPraiseLetters: [],
   globalPraiseSlots: [],
+  modulePhotoUrls: {},
+  moduleAudioKeys: [],
 };
 
 export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [media, setMedia] = useState<MediaRegistry>(EMPTY_MEDIA);
   const [isMediaLoaded, setIsMediaLoaded] = useState(false);
+
   const photoUrlsRef = useRef<Partial<Record<LetterId, string>>>({});
+  const modulePhotoUrlsRef = useRef<Record<string, string>>({});
 
   const revokeAllPhotos = useCallback(() => {
     for (const url of Object.values(photoUrlsRef.current)) {
       if (url) URL.revokeObjectURL(url);
     }
     photoUrlsRef.current = {};
+
+    for (const url of Object.values(modulePhotoUrlsRef.current)) {
+      if (url) URL.revokeObjectURL(url);
+    }
+    modulePhotoUrlsRef.current = {};
   }, []);
 
   const hydrateMedia = useCallback(async () => {
@@ -64,6 +89,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const wordAudioLetters: LetterId[] = [];
     const letterPraiseLetters: LetterId[] = [];
     const globalPraiseSlots: string[] = [];
+    const nextModulePhotoUrls: Record<string, string> = {};
+    const nextModuleAudioKeys: string[] = [];
 
     for (const letter of ALL_LETTERS) {
       if (keySet.has(photoKey(letter))) {
@@ -86,12 +113,29 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
 
+    for (const key of keys) {
+      if (key.startsWith(MODULE_PHOTO_PREFIX)) {
+        const assetId = key.slice(MODULE_PHOTO_PREFIX.length);
+        const blob = await getMediaBlob(key);
+        if (blob) {
+          nextModulePhotoUrls[assetId] = URL.createObjectURL(blob);
+        }
+      } else if (key.startsWith(MODULE_AUDIO_PREFIX)) {
+        const assetId = key.slice(MODULE_AUDIO_PREFIX.length);
+        nextModuleAudioKeys.push(assetId);
+      }
+    }
+
     photoUrlsRef.current = nextPhotoUrls;
+    modulePhotoUrlsRef.current = nextModulePhotoUrls;
+
     setMedia({
       photoUrls: nextPhotoUrls,
       wordAudioLetters,
       letterPraiseLetters,
       globalPraiseSlots,
+      modulePhotoUrls: nextModulePhotoUrls,
+      moduleAudioKeys: nextModuleAudioKeys,
     });
     setIsMediaLoaded(true);
   }, [revokeAllPhotos]);
@@ -103,11 +147,40 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((prev) => {
-      const next: AppSettings = { ...prev, ...patch };
+      const next = normalizeSettings({ ...prev, ...patch });
       saveSettings(next);
       return next;
     });
   }, []);
+
+  const toggleHomeModule = useCallback(
+    (moduleId: ModuleId): ToggleModuleResult => {
+      const exists = settings.enabledModules.includes(moduleId);
+      if (exists && settings.enabledModules.length <= 1) {
+        return { ok: false, reason: 'min' };
+      }
+      if (!exists && settings.enabledModules.length >= MAX_HOME_MODULES) {
+        return { ok: false, reason: 'max' };
+      }
+
+      setSettings((prev) => {
+        const currentlyOn = prev.enabledModules.includes(moduleId);
+        if (currentlyOn && prev.enabledModules.length <= 1) return prev;
+        if (!currentlyOn && prev.enabledModules.length >= MAX_HOME_MODULES) return prev;
+
+        const nextEnabled = currentlyOn
+          ? prev.enabledModules.filter((id) => id !== moduleId)
+          : ALL_MODULE_IDS.filter(
+              (id) => id === moduleId || prev.enabledModules.includes(id),
+            );
+        const next: AppSettings = { ...prev, enabledModules: nextEnabled };
+        saveSettings(next);
+        return next;
+      });
+      return { ok: true };
+    },
+    [settings.enabledModules],
+  );
 
   const toggleLetter = useCallback((letter: LetterId) => {
     setSettings((prev) => {
@@ -228,10 +301,55 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   }, []);
 
+  const saveModulePhoto = useCallback(async (assetId: string, blob: Blob) => {
+    await setMediaBlob(modulePhotoKey(assetId), blob);
+    const prevUrl = modulePhotoUrlsRef.current[assetId];
+    if (prevUrl) URL.revokeObjectURL(prevUrl);
+    const nextUrl = URL.createObjectURL(blob);
+    modulePhotoUrlsRef.current = { ...modulePhotoUrlsRef.current, [assetId]: nextUrl };
+    setMedia((prev) => ({
+      ...prev,
+      modulePhotoUrls: { ...prev.modulePhotoUrls, [assetId]: nextUrl },
+    }));
+  }, []);
+
+  const removeModulePhoto = useCallback(async (assetId: string) => {
+    await deleteMediaBlob(modulePhotoKey(assetId));
+    const prevUrl = modulePhotoUrlsRef.current[assetId];
+    if (prevUrl) URL.revokeObjectURL(prevUrl);
+    const nextMap = { ...modulePhotoUrlsRef.current };
+    delete nextMap[assetId];
+    modulePhotoUrlsRef.current = nextMap;
+    setMedia((prev) => {
+      const copy = { ...prev.modulePhotoUrls };
+      delete copy[assetId];
+      return { ...prev, modulePhotoUrls: copy };
+    });
+  }, []);
+
+  const saveModuleAudio = useCallback(async (assetId: string, blob: Blob) => {
+    await setMediaBlob(moduleAudioKey(assetId), blob);
+    setMedia((prev) => ({
+      ...prev,
+      moduleAudioKeys: prev.moduleAudioKeys.includes(assetId)
+        ? prev.moduleAudioKeys
+        : [...prev.moduleAudioKeys, assetId],
+    }));
+  }, []);
+
+  const removeModuleAudio = useCallback(async (assetId: string) => {
+    await deleteMediaBlob(moduleAudioKey(assetId));
+    setMedia((prev) => ({
+      ...prev,
+      moduleAudioKeys: prev.moduleAudioKeys.filter((k) => k !== assetId),
+    }));
+  }, []);
+
   const reloadFromBackup = useCallback(
     async (nextSettings: AppSettings) => {
-      setSettings(nextSettings);
-      saveSettings(nextSettings);
+      const normalized = normalizeSettings(nextSettings);
+      setSettings(normalized);
+      saveSettings(normalized);
       await hydrateMedia();
     },
     [hydrateMedia],
@@ -244,6 +362,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         media,
         isMediaLoaded,
         updateSettings,
+        toggleHomeModule,
         toggleLetter,
         setUnlockedLetters,
         setCustomWord,
@@ -255,6 +374,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         removeLetterPraiseAudio,
         saveGlobalPraiseAudio,
         removeGlobalPraiseAudio,
+        saveModulePhoto,
+        removeModulePhoto,
+        saveModuleAudio,
+        removeModuleAudio,
         reloadFromBackup,
       }}
     >

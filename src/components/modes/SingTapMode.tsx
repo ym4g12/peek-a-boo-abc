@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Music, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { ALL_LETTERS } from '../../data/defaults';
 import { LETTERS_MAP } from '../../data/letters';
 import { audioManager } from '../../services/audioManager';
@@ -14,46 +14,56 @@ interface SingTapModeProps {
 interface SongStep {
   letter: LetterId;
   midi: number;
-  durationMs: number;
+  chordMidis: number[];
+  /** Minimum musical beat duration; actual step always waits until vocal finishes! */
+  minBeatMs: number;
+  noteSec: number;
+  /** Visual pitch height 0..5 (C..A) for melodic dance lift */
+  pitchStep: number;
 }
 
+// Warm C-major triad harmonies (lower octave accompaniment)
+const CHORD_C = [48, 52, 55];
+const CHORD_F = [48, 53, 57];
+const CHORD_G = [47, 50, 55];
+
 /**
- * Gentle, slow toddler-paced ABC melody (classic Twinkle/Alphabet tune in C major).
- * Every letter gets a generous beat so a 2.5-year-old hears each letter clearly.
+ * Melodic toddler-paced ABC Song (classic C-major Twinkle tune with full chords).
+ * Scheduler awaits full vocal playback on every step so NO letter is ever cut off!
  */
 const ABC_MELODY: SongStep[] = [
   // A B C D E F G
-  { letter: 'A', midi: 60, durationMs: 920 },
-  { letter: 'B', midi: 60, durationMs: 920 },
-  { letter: 'C', midi: 67, durationMs: 920 },
-  { letter: 'D', midi: 67, durationMs: 920 },
-  { letter: 'E', midi: 69, durationMs: 920 },
-  { letter: 'F', midi: 69, durationMs: 920 },
-  { letter: 'G', midi: 67, durationMs: 1450 },
+  { letter: 'A', midi: 60, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 0 },
+  { letter: 'B', midi: 60, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 0 },
+  { letter: 'C', midi: 67, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 4 },
+  { letter: 'D', midi: 67, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 4 },
+  { letter: 'E', midi: 69, chordMidis: CHORD_F, minBeatMs: 820, noteSec: 0.85, pitchStep: 5 },
+  { letter: 'F', midi: 69, chordMidis: CHORD_F, minBeatMs: 820, noteSec: 0.85, pitchStep: 5 },
+  { letter: 'G', midi: 67, chordMidis: CHORD_C, minBeatMs: 1320, noteSec: 1.3, pitchStep: 4 },
   // H I J K L M N O P
-  { letter: 'H', midi: 65, durationMs: 920 },
-  { letter: 'I', midi: 65, durationMs: 920 },
-  { letter: 'J', midi: 64, durationMs: 920 },
-  { letter: 'K', midi: 64, durationMs: 920 },
-  { letter: 'L', midi: 62, durationMs: 680 },
-  { letter: 'M', midi: 62, durationMs: 680 },
-  { letter: 'N', midi: 62, durationMs: 680 },
-  { letter: 'O', midi: 62, durationMs: 680 },
-  { letter: 'P', midi: 60, durationMs: 1450 },
+  { letter: 'H', midi: 65, chordMidis: CHORD_F, minBeatMs: 820, noteSec: 0.85, pitchStep: 3 },
+  { letter: 'I', midi: 65, chordMidis: CHORD_F, minBeatMs: 820, noteSec: 0.85, pitchStep: 3 },
+  { letter: 'J', midi: 64, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 2 },
+  { letter: 'K', midi: 64, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 2 },
+  { letter: 'L', midi: 62, chordMidis: CHORD_G, minBeatMs: 560, noteSec: 0.6, pitchStep: 1 },
+  { letter: 'M', midi: 62, chordMidis: CHORD_G, minBeatMs: 560, noteSec: 0.6, pitchStep: 1 },
+  { letter: 'N', midi: 62, chordMidis: CHORD_G, minBeatMs: 560, noteSec: 0.6, pitchStep: 1 },
+  { letter: 'O', midi: 62, chordMidis: CHORD_G, minBeatMs: 560, noteSec: 0.6, pitchStep: 1 },
+  { letter: 'P', midi: 60, chordMidis: CHORD_C, minBeatMs: 1320, noteSec: 1.3, pitchStep: 0 },
   // Q R S
-  { letter: 'Q', midi: 67, durationMs: 920 },
-  { letter: 'R', midi: 67, durationMs: 920 },
-  { letter: 'S', midi: 65, durationMs: 1400 },
+  { letter: 'Q', midi: 67, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 4 },
+  { letter: 'R', midi: 67, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 4 },
+  { letter: 'S', midi: 65, chordMidis: CHORD_F, minBeatMs: 1280, noteSec: 1.25, pitchStep: 3 },
   // T U V
-  { letter: 'T', midi: 64, durationMs: 920 },
-  { letter: 'U', midi: 64, durationMs: 920 },
-  { letter: 'V', midi: 62, durationMs: 1400 },
+  { letter: 'T', midi: 64, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 2 },
+  { letter: 'U', midi: 64, chordMidis: CHORD_C, minBeatMs: 820, noteSec: 0.85, pitchStep: 2 },
+  { letter: 'V', midi: 62, chordMidis: CHORD_G, minBeatMs: 1280, noteSec: 1.25, pitchStep: 1 },
   // W X
-  { letter: 'W', midi: 67, durationMs: 1050 },
-  { letter: 'X', midi: 65, durationMs: 1350 },
+  { letter: 'W', midi: 67, chordMidis: CHORD_C, minBeatMs: 960, noteSec: 1.0, pitchStep: 4 },
+  { letter: 'X', midi: 65, chordMidis: CHORD_F, minBeatMs: 1240, noteSec: 1.2, pitchStep: 3 },
   // Y Z
-  { letter: 'Y', midi: 64, durationMs: 1050 },
-  { letter: 'Z', midi: 60, durationMs: 1700 },
+  { letter: 'Y', midi: 64, chordMidis: CHORD_G, minBeatMs: 960, noteSec: 1.0, pitchStep: 2 },
+  { letter: 'Z', midi: 60, chordMidis: CHORD_C, minBeatMs: 1550, noteSec: 1.5, pitchStep: 0 },
 ];
 
 interface Particle {
@@ -90,7 +100,6 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<Particle[]>([]);
-  const stepTimerRef = useRef<number | null>(null);
   const noteCounterRef = useRef(0);
 
   const currentStep = ABC_MELODY[stepIdx % ABC_MELODY.length];
@@ -157,38 +166,62 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
     };
   }, []);
 
-  // Gentle ABC song scheduler (uses built-in Web Audio music box + optional letter name voice)
+  // Preload upcoming vocal clips ahead of time for zero-jitter mobile playback
+  useEffect(() => {
+    const upcoming: LetterId[] = [];
+    for (let offset = 0; offset < 6; offset += 1) {
+      upcoming.push(ABC_MELODY[(stepIdx + offset) % ABC_MELODY.length].letter);
+    }
+    audioManager.preloadSingLetters(upcoming);
+  }, [stepIdx]);
+
+  // Melodic ABC song scheduler: ALWAYS awaits vocal completion so NO letter is ever cut off!
   useEffect(() => {
     if (!isPlaying || isSuspended) {
-      if (stepTimerRef.current !== null) {
-        window.clearTimeout(stepTimerRef.current);
-        stepTimerRef.current = null;
-      }
+      audioManager.stopSpeech();
       return;
     }
 
+    let aborted = false;
+    let nextTimer: number | null = null;
     const step = ABC_MELODY[stepIdx % ABC_MELODY.length];
-    audioManager.playMusicBoxMidi(step.midi, 0.2, 0.85);
-    if (voiceEnabled) {
-      void audioManager.speakLetterName(step.letter);
-    }
 
-    stepTimerRef.current = window.setTimeout(() => {
-      setStepIdx((prev) => {
-        const next = (prev + 1) % ABC_MELODY.length;
-        // Count every full 6-letter milestone / phrase finish for Sleepy Time
-        if (next === 7 || next === 16 || next === 0) {
-          onLetterCompleted();
-        }
-        return next;
-      });
-    }, step.durationMs);
+    const runStep = async () => {
+      const startedAt = performance.now();
+      const { cancelled } = await audioManager.playSungLetter(
+        step.letter,
+        step.midi,
+        step.chordMidis,
+        step.noteSec,
+        voiceEnabled,
+      );
+      if (aborted || cancelled) return;
+
+      const elapsed = performance.now() - startedAt;
+      // Ensure at least the musical beat duration AND a small clean breath after vocal finishes
+      const minGapAfterVoice = voiceEnabled ? 110 : 0;
+      const waitDuration = Math.max(minGapAfterVoice, step.minBeatMs - elapsed);
+
+      nextTimer = window.setTimeout(() => {
+        if (aborted) return;
+        setStepIdx((prev) => {
+          const next = (prev + 1) % ABC_MELODY.length;
+          if (next === 7 || next === 16 || next === 0) {
+            onLetterCompleted();
+          }
+          return next;
+        });
+      }, waitDuration);
+    };
+
+    void runStep();
 
     return () => {
-      if (stepTimerRef.current !== null) {
-        window.clearTimeout(stepTimerRef.current);
-        stepTimerRef.current = null;
+      aborted = true;
+      if (nextTimer !== null) {
+        window.clearTimeout(nextTimer);
       }
+      audioManager.stopSpeech();
     };
   }, [isPlaying, isSuspended, stepIdx, voiceEnabled, onLetterCompleted]);
 
@@ -202,7 +235,6 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
     const baseColor =
       RAINBOW_COLORS[noteCounterRef.current % RAINBOW_COLORS.length];
 
-    // Expanding rainbow circles
     particlesRef.current.push({
       x,
       y,
@@ -226,7 +258,6 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
       kind: 'ring',
     });
 
-    // Floating music notes & stars
     for (let i = 0; i < 4; i += 1) {
       const angle = (Math.PI * 2 * i) / 4 + Math.random() * 0.8;
       const speed = 1.6 + Math.random() * 2.2;
@@ -244,7 +275,7 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
       });
     }
 
-    audioManager.unlock();
+    audioManager.unlock(true);
     audioManager.playXylophone(noteCounterRef.current);
     noteCounterRef.current += 1;
   }, []);
@@ -253,6 +284,9 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
     if (isSuspended) return;
     spawnTapMagic(e.clientX, e.clientY);
   };
+
+  // Gentle vertical lift matching the musical pitch height (C4 low -> A4 high)
+  const melodicLiftY = -currentStep.pitchStep * 4;
 
   return (
     <div
@@ -265,7 +299,7 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
         className="pointer-events-none absolute inset-0 z-10 h-full w-full"
       />
 
-      {/* Alphabet progress ribbon (compact warm dots/letters) */}
+      {/* Alphabet progress ribbon */}
       <div className="relative z-20 flex flex-wrap justify-center gap-1 sm:gap-1.5 max-w-xl px-1">
         {ALL_LETTERS.map((l, idx) => {
           const isCurrent = l === currentStep.letter;
@@ -293,19 +327,27 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
         })}
       </div>
 
-      {/* Center giant dancing letter */}
+      {/* Center giant dancing melodic letter */}
       <div className="pointer-events-none relative z-20 flex flex-1 flex-col items-center justify-center">
         <motion.div
           key={currentStep.letter}
-          initial={{ scale: 0.65, rotate: -6, opacity: 0.4 }}
-          animate={{ scale: 1, rotate: 0, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 320, damping: 16 }}
+          initial={{ scale: 0.72, rotate: -5, opacity: 0.5, y: 12 }}
+          animate={{ scale: 1, rotate: 0, opacity: 1, y: melodicLiftY }}
+          transition={{ type: 'spring', stiffness: 310, damping: 16 }}
           style={{
             backgroundColor: '#FFFFFF',
             borderColor: `${def.color}66`,
           }}
-          className="flex h-60 w-60 sm:h-72 sm:w-72 flex-col items-center justify-center rounded-[52px] border-[6px] shadow-card-lg"
+          className="relative flex h-60 w-60 sm:h-72 sm:w-72 flex-col items-center justify-center rounded-[52px] border-[6px] shadow-card-lg"
         >
+          {/* Floating melodic music badge */}
+          <span
+            style={{ backgroundColor: def.bgTint, color: def.color }}
+            className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full"
+          >
+            <Music className="h-5 w-5" />
+          </span>
+
           <div
             className="flex items-baseline gap-2 font-display font-bold leading-none"
             style={{
@@ -322,7 +364,7 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
         </motion.div>
 
         <p className="mt-4 rounded-full bg-white/80 px-5 py-1.5 font-display text-base sm:text-lg font-semibold text-ink-soft shadow-sm">
-          ✨ Tap anywhere to make music! ✨
+          ✨ 拍拍屏幕，一起唱字母歌！ ✨
         </p>
       </div>
 
@@ -334,7 +376,7 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
         <button
           type="button"
           onClick={() => {
-            audioManager.unlock();
+            audioManager.unlock(true);
             audioManager.playPop(1);
             setIsPlaying((p) => !p);
           }}
@@ -351,11 +393,11 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
         <button
           type="button"
           onClick={() => {
-            audioManager.unlock();
+            audioManager.unlock(true);
             audioManager.playPop(2);
             setVoiceEnabled((v) => !v);
           }}
-          aria-label={voiceEnabled ? 'Music box only' : 'Enable voice'}
+          aria-label={voiceEnabled ? 'Melody only' : 'Enable singing voice'}
           className={`toy-button flex h-14 items-center gap-2 rounded-full border-4 border-white px-5 font-display text-base font-bold shadow-card ${
             voiceEnabled
               ? 'bg-[#6EC6CA] text-white'
@@ -363,7 +405,7 @@ export const SingTapMode: React.FC<SingTapModeProps> = ({
           }`}
         >
           {voiceEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
-          <span>{voiceEnabled ? '唱读 + 八音盒' : '纯八音盒'}</span>
+          <span>{voiceEnabled ? '旋律唱读' : '纯旋律伴奏'}</span>
         </button>
       </div>
     </div>

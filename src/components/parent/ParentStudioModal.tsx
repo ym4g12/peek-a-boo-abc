@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { HardDriveDownload, Heart, Sliders, X } from 'lucide-react';
+import { HardDriveDownload, Heart, LayoutGrid, Sliders, X } from 'lucide-react';
 import { BackupTab } from './BackupTab';
 import { GeneralSettingsTab } from './GeneralSettingsTab';
+import { ModulesTab } from './ModulesTab';
 import { PraiseStudioTab } from './PraiseStudioTab';
 
 interface ParentStudioModalProps {
@@ -10,14 +11,14 @@ interface ParentStudioModalProps {
   onPreviewSleepy: () => void;
 }
 
-type ParentTab = 'general' | 'praise' | 'backup';
+type ParentTab = 'modules' | 'general' | 'praise' | 'backup';
 
 export const ParentStudioModal: React.FC<ParentStudioModalProps> = ({
   onClose,
   onResetSleepTimer,
   onPreviewSleepy,
 }) => {
-  const [tab, setTab] = useState<ParentTab>('general');
+  const [tab, setTab] = useState<ParentTab>('modules');
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-0 sm:p-4 backdrop-blur-sm">
@@ -29,7 +30,7 @@ export const ParentStudioModal: React.FC<ParentStudioModalProps> = ({
               家长定制中心 · Parent Studio
             </h2>
             <p className="text-xs text-ink-soft">
-              管理字母进度、替换自家照片、录制爸爸妈妈的声音
+              首页模块限显 · 双语设置 · 照片与录音本地隐私定制
             </p>
           </div>
           <button
@@ -42,50 +43,64 @@ export const ParentStudioModal: React.FC<ParentStudioModalProps> = ({
           </button>
         </div>
 
-        {/* Tab navigation */}
-        <div className="grid grid-cols-3 gap-2 border-b-2 border-[#EFE3CE] bg-white/60 px-4 py-2.5">
+        {/* 4-Tab navigation */}
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-2 border-b-2 border-[#EFE3CE] bg-white/60 px-3 sm:px-4 py-2.5">
+          <button
+            type="button"
+            onClick={() => setTab('modules')}
+            className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 rounded-xl py-2 px-1 font-display text-xs sm:text-sm font-bold transition-colors ${
+              tab === 'modules'
+                ? 'bg-[#FF9E64] text-white shadow-sm'
+                : 'text-ink-soft hover:bg-cream-deep/60'
+            }`}
+          >
+            <LayoutGrid className="h-4 w-4 shrink-0" />
+            <span>首页模块</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setTab('general')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 font-display text-sm font-bold transition-colors ${
+            className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 rounded-xl py-2 px-1 font-display text-xs sm:text-sm font-bold transition-colors ${
               tab === 'general'
                 ? 'bg-[#FF9E64] text-white shadow-sm'
                 : 'text-ink-soft hover:bg-cream-deep/60'
             }`}
           >
-            <Sliders className="h-4 w-4" />
-            <span>字母与设置</span>
+            <Sliders className="h-4 w-4 shrink-0" />
+            <span>通用与字母</span>
           </button>
 
           <button
             type="button"
             onClick={() => setTab('praise')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 font-display text-sm font-bold transition-colors ${
+            className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 rounded-xl py-2 px-1 font-display text-xs sm:text-sm font-bold transition-colors ${
               tab === 'praise'
                 ? 'bg-[#FF9E64] text-white shadow-sm'
                 : 'text-ink-soft hover:bg-cream-deep/60'
             }`}
           >
-            <Heart className="h-4 w-4" />
-            <span>夸奖语录音</span>
+            <Heart className="h-4 w-4 shrink-0" />
+            <span>夸奖录音</span>
           </button>
 
           <button
             type="button"
             onClick={() => setTab('backup')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 font-display text-sm font-bold transition-colors ${
+            className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 rounded-xl py-2 px-1 font-display text-xs sm:text-sm font-bold transition-colors ${
               tab === 'backup'
                 ? 'bg-[#FF9E64] text-white shadow-sm'
                 : 'text-ink-soft hover:bg-cream-deep/60'
             }`}
           >
-            <HardDriveDownload className="h-4 w-4" />
+            <HardDriveDownload className="h-4 w-4 shrink-0" />
             <span>跨设备备份</span>
           </button>
         </div>
 
         {/* Tab body */}
         <div className="parent-scroll safe-bottom flex-1 p-4 sm:p-5">
+          {tab === 'modules' && <ModulesTab />}
           {tab === 'general' && (
             <GeneralSettingsTab
               onResetSleepTimer={onResetSleepTimer}

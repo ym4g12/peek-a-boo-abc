@@ -16,7 +16,7 @@ function limitToSeconds(limit: SleepLimit): number | null {
 
 export function useSleepTimer(sleepLimit: SleepLimit, isPaused: boolean) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [completedLetters, setCompletedLetters] = useState(0);
+  const [completedRounds, setCompletedRounds] = useState(0);
   const [isSleepy, setIsSleepy] = useState(false);
 
   const pendingSleepRef = useRef(false);
@@ -52,13 +52,13 @@ export function useSleepTimer(sleepLimit: SleepLimit, isPaused: boolean) {
   }, [elapsedSeconds, isPaused, isSleepy, limitSeconds]);
 
   /**
-   * Called by game modes right when a letter interaction completes.
+   * Called by any game module right when an interaction/round completes.
    * Ensures Sleepy Time triggers smoothly AFTER finishing the current turn!
    */
-  const recordLetterCompleted = useCallback(() => {
+  const recordRoundCompleted = useCallback(() => {
     if (isSleepy || sleepLimit === 'unlimited') return;
 
-    setCompletedLetters((prev) => {
+    setCompletedRounds((prev) => {
       const next = prev + 1;
       if (sleepLimit === '6letters' && next >= 6) {
         pendingSleepRef.current = true;
@@ -79,7 +79,7 @@ export function useSleepTimer(sleepLimit: SleepLimit, isPaused: boolean) {
   const resetSession = useCallback(() => {
     pendingSleepRef.current = false;
     setElapsedSeconds(0);
-    setCompletedLetters(0);
+    setCompletedRounds(0);
     setIsSleepy(false);
   }, []);
 
@@ -91,8 +91,10 @@ export function useSleepTimer(sleepLimit: SleepLimit, isPaused: boolean) {
   return {
     isSleepy,
     elapsedSeconds,
-    completedLetters,
-    recordLetterCompleted,
+    completedLetters: completedRounds,
+    completedRounds,
+    recordLetterCompleted: recordRoundCompleted,
+    recordRoundCompleted,
     checkPendingSleep,
     resetSession,
     triggerSleepNow,

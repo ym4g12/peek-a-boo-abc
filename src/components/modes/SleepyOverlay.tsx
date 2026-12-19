@@ -28,16 +28,16 @@ export const SleepyOverlay: React.FC<SleepyOverlayProps> = ({ onParentWakeUp }) 
 
   useEffect(() => {
     audioManager.stopSpeech();
-    void audioManager.speakSystem('sleepy_time');
+    void audioManager.speakSystem('sleepy_time', settings.languageMode);
     audioManager.startLullaby();
 
     return () => {
       audioManager.stopLullaby();
     };
-  }, []);
+  }, [settings.languageMode]);
 
   const handleSleepyTap = () => {
-    audioManager.unlock();
+    audioManager.unlock(true);
     audioManager.playSoftSnore();
     setSnoreCount((c) => c + 1);
     setWhisperVisible(true);
@@ -45,11 +45,28 @@ export const SleepyOverlay: React.FC<SleepyOverlayProps> = ({ onParentWakeUp }) 
     const now = Date.now();
     if (now - lastHintTimeRef.current > 4500) {
       lastHintTimeRef.current = now;
-      void audioManager.speakSystem('snore_hint');
+      void audioManager.speakSystem('snore_hint', settings.languageMode);
     }
 
     window.setTimeout(() => setWhisperVisible(false), 2400);
   };
+
+  const titleText =
+    settings.languageMode === 'zh'
+      ? '拜拜啦，明天见！👋'
+      : 'Bye-bye! Sleepy Time 👋';
+
+  const subtitleText =
+    settings.languageMode === 'en'
+      ? `Good night, ${settings.babyName}. See you tomorrow!`
+      : settings.languageMode === 'zh'
+        ? `晚安，${settings.babyName}，明天再一起玩哦！`
+        : `Good night, ${settings.babyName} · 晚安，明天见！`;
+
+  const whisperText =
+    settings.languageMode === 'en'
+      ? 'Shhh... friends are sleeping 💤'
+      : '嘘... 小伙伴睡着啦 💤';
 
   return (
     <motion.div
@@ -103,11 +120,11 @@ export const SleepyOverlay: React.FC<SleepyOverlayProps> = ({ onParentWakeUp }) 
         </LongPressRing>
       </div>
 
-      {/* Center sleepy tucked-in ABC character */}
+      {/* Center sleepy tucked-in character */}
       <button
         type="button"
         onClick={handleSleepyTap}
-        aria-label="ABC is sleeping"
+        aria-label="Friends are sleeping"
         className="relative flex flex-col items-center justify-center px-6 focus:outline-none"
       >
         {/* Floating Zzz bubbles */}
@@ -121,14 +138,13 @@ export const SleepyOverlay: React.FC<SleepyOverlayProps> = ({ onParentWakeUp }) 
           Z z z...
         </motion.div>
 
-        {/* Cozy sleepy letter + blanket SVG */}
+        {/* Cozy sleepy character + blanket SVG */}
         <motion.div
           animate={{ scaleY: [1, 1.03, 1], y: [0, -3, 0] }}
           transition={{ repeat: Infinity, duration: 3.4, ease: 'easeInOut' }}
           className="relative"
         >
           <svg viewBox="0 0 260 220" className="h-56 w-64 sm:h-64 sm:w-72" fill="none">
-            {/* Soft pillow */}
             <rect
               x="26"
               y="76"
@@ -139,17 +155,12 @@ export const SleepyOverlay: React.FC<SleepyOverlayProps> = ({ onParentWakeUp }) 
               stroke="#D9C7A7"
               strokeWidth="4"
             />
-            {/* Sleeping cute letter character head */}
             <circle cx="130" cy="96" r="46" fill="#FFD166" stroke="#E0A526" strokeWidth="4" />
-            {/* Closed sleepy eyes */}
             <path d="M106 94 Q114 102 122 94" stroke="#4A3B32" strokeWidth="4" strokeLinecap="round" />
             <path d="M138 94 Q146 102 154 94" stroke="#4A3B32" strokeWidth="4" strokeLinecap="round" />
-            {/* Rosy sleepy cheeks */}
             <ellipse cx="102" cy="105" rx="7" ry="4.5" fill="#FF9E9E" opacity="0.65" />
             <ellipse cx="158" cy="105" rx="7" ry="4.5" fill="#FF9E9E" opacity="0.65" />
-            {/* Gentle little yawn 'o' mouth */}
             <ellipse cx="130" cy="112" rx="6" ry="7" fill="#7D4F45" />
-            {/* Cozy nightcap */}
             <path
               d="M92 66 C112 22, 166 26, 188 54 L168 68 C144 56, 114 56, 92 66 Z"
               fill="#7A9CE0"
@@ -158,22 +169,18 @@ export const SleepyOverlay: React.FC<SleepyOverlayProps> = ({ onParentWakeUp }) 
               strokeLinejoin="round"
             />
             <circle cx="192" cy="54" r="10" fill="#FFF8E7" />
-
-            {/* Warm star-patterned quilted blanket */}
             <path
               d="M36 130 Q130 112 224 130 L224 188 C224 198, 214 204, 204 204 L56 204 C46 204, 36 198, 36 188 Z"
               fill="#6C89C9"
               stroke="#4D69A8"
               strokeWidth="4"
             />
-            {/* Blanket top trim */}
             <path
               d="M38 134 Q130 116 222 134"
               stroke="#B7CCF5"
               strokeWidth="10"
               strokeLinecap="round"
             />
-            {/* Tiny stars on blanket */}
             <text x="72" y="176" fill="#FFE699" fontSize="18">★</text>
             <text x="124" y="168" fill="#FFE699" fontSize="15">✦</text>
             <text x="174" y="178" fill="#FFE699" fontSize="18">★</text>
@@ -181,10 +188,10 @@ export const SleepyOverlay: React.FC<SleepyOverlayProps> = ({ onParentWakeUp }) 
         </motion.div>
 
         <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold text-[#FFE699]">
-          Bye-bye ABC! 👋
+          {titleText}
         </h2>
         <p className="mt-2 max-w-xs text-center font-body text-lg sm:text-xl text-[#D6E3FF]">
-          Good night, {settings.babyName}. See you tomorrow!
+          {subtitleText}
         </p>
 
         {/* Soft tap whisper */}
@@ -195,7 +202,7 @@ export const SleepyOverlay: React.FC<SleepyOverlayProps> = ({ onParentWakeUp }) 
               animate={{ opacity: 1, y: 0 }}
               className="rounded-full bg-white/[0.14] px-5 py-1.5 font-display text-base text-[#FFE699]"
             >
-              Shhh... ABC is sleeping 💤
+              {whisperText}
             </motion.span>
           )}
         </div>

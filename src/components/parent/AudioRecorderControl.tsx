@@ -11,7 +11,7 @@ interface AudioRecorderControlProps {
   subtitle: string;
   hasCustomAudio: boolean;
   onSaveBlob: (blob: Blob) => Promise<void>;
-  onPreview: () => Promise<void>;
+  onPreview: () => Promise<unknown> | void;
   onDelete: () => Promise<void>;
 }
 

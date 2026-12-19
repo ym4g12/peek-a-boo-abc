@@ -41,6 +41,10 @@ function buildRound(
   return { target, choices: picked };
 }
 
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 /** Friendly, cute storybook SVG Monster */
 const CuteMonsterSvg: React.FC<{
   mood: 'hungry' | 'chewing' | 'giggle';
@@ -148,9 +152,7 @@ const CuteMonsterSvg: React.FC<{
           stroke="#354A45"
           strokeWidth="4"
         />
-        {/* Cute rounded tongue */}
         <ellipse cx="120" cy="154" rx="22" ry="9" fill="#FF8C94" />
-        {/* Two adorable rounded baby teeth */}
         <rect x="98" y="116" width="12" height="10" rx="4" fill="#FFFFFF" />
         <rect x="130" y="116" width="12" height="10" rx="4" fill="#FFFFFF" />
       </g>
@@ -173,21 +175,15 @@ export const FeedMonsterMode: React.FC<FeedMonsterModeProps> = ({
 
   const monsterRef = useRef<HTMLDivElement | null>(null);
   const [flyDelta, setFlyDelta] = useState<{ x: number; y: number }>({ x: 0, y: -220 });
-  const timerRef = useRef<number | null>(null);
+  const flowGenRef = useRef(0);
+  const lastWrongTapRef = useRef(0);
 
-  const clearPendingTimer = () => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  };
-
-  // Speak "Where is X?" at the start of every round
+  // Speak "Where is X?" cleanly at the start of every round
   useEffect(() => {
     if (isSuspended) return;
     const id = window.setTimeout(() => {
       void audioManager.speakWhereIs(round.target);
-    }, 280);
+    }, 300);
     return () => window.clearTimeout(id);
   }, [round, isSuspended]);
 
@@ -195,7 +191,7 @@ export const FeedMonsterMode: React.FC<FeedMonsterModeProps> = ({
   useEffect(() => {
     const validTarget = settings.unlockedLetters.includes(round.target);
     if (!validTarget || round.choices.length !== settings.monsterChoices) {
-      clearPendingTimer();
+      flowGenRef.current += 1;
       setIsBusy(false);
       setFlyingLetter(null);
       setMood('hungry');
@@ -203,11 +199,15 @@ export const FeedMonsterMode: React.FC<FeedMonsterModeProps> = ({
     }
   }, [settings.unlockedLetters, settings.monsterChoices, round.target, round.choices.length]);
 
-  useEffect(() => clearPendingTimer, []);
+  useEffect(() => {
+    return () => {
+      flowGenRef.current += 1;
+    };
+  }, []);
 
   const handleMonsterTap = () => {
     if (isSuspended || isBusy) return;
-    audioManager.unlock();
+    audioManager.unlock(true);
     audioManager.playPop(2);
     setMood('giggle');
     void audioManager.speakWhereIs(round.target);
@@ -217,11 +217,13 @@ export const FeedMonsterMode: React.FC<FeedMonsterModeProps> = ({
   };
 
   const handleCardTap = useCallback(
-    (chosen: LetterId, e: React.MouseEvent<HTMLButtonElement>) => {
+    async (chosen: LetterId, e: React.MouseEvent<HTMLButtonElement>) => {
       if (isSuspended || isBusy) return;
-      audioManager.unlock();
+      audioManager.unlock(true);
 
       if (chosen === round.target) {
+        const myGen = ++flowGenRef.current;
+
         // Calculate parabolic arc from tapped card to monster mouth
         const cardRect = e.currentTarget.getBoundingClientRect();
         const monsterRect = monsterRef.current?.getBoundingClientRect();
@@ -237,31 +239,49 @@ export const FeedMonsterMode: React.FC<FeedMonsterModeProps> = ({
 
         setIsBusy(true);
         setFlyingLetter(chosen);
+        audioManager.stopSpeech();
         audioManager.playSparkle();
 
-        // Monster catches & chews after parabolic flight (~480ms)
-        timerRef.current = window.setTimeout(() => {
-          setMood('chewing');
-          confetti({
-            particleCount: 45,
-            spread: 80,
-            origin: { y: 0.34 },
-            colors: ['#FF8C94', '#FFD166', '#76CDB8', '#9BD7D1', '#FFA494'],
-            disableForReducedMotion: true,
-          });
-          void audioManager.speakPraise(settings, media.globalPraiseSlots, chosen);
+        // Wait for parabolic flight into monster mouth (~480ms)
+        await waitMs(480);
+        if (flowGenRef.current !== myGen) return;
 
-          timerRef.current = window.setTimeout(() => {
-            onLetterCompleted();
-            setFlyingLetter(null);
-            setMood('hungry');
-            setIsBusy(false);
-            setRound((prev) =>
-              buildRound(settings.unlockedLetters, settings.monsterChoices, prev.target),
-            );
-          }, 2150);
-        }, 480);
+        setMood('chewing');
+        confetti({
+          particleCount: 45,
+          spread: 80,
+          origin: { y: 0.34 },
+          colors: ['#FF8C94', '#FFD166', '#76CDB8', '#9BD7D1', '#FFA494'],
+          disableForReducedMotion: true,
+        });
+
+        // ALWAYS wait for full praise speech to finish (plus min 1500ms celebration, capped at 9500ms)
+        await Promise.race([
+          Promise.all([
+            audioManager.speakPraise(settings, media.globalPraiseSlots, chosen),
+            waitMs(1500),
+          ]),
+          waitMs(9500),
+        ]);
+        if (flowGenRef.current !== myGen) return;
+
+        // Gentle calm breath before next question so sentences never overlap or get clipped
+        await waitMs(400);
+        if (flowGenRef.current !== myGen) return;
+
+        onLetterCompleted();
+        setFlyingLetter(null);
+        setMood('hungry');
+        setIsBusy(false);
+        setRound((prev) =>
+          buildRound(settings.unlockedLetters, settings.monsterChoices, prev.target),
+        );
       } else {
+        // Prevent frantic double-tap within 400ms from clipping gentle redirect speech
+        const now = Date.now();
+        if (now - lastWrongTapRef.current < 400) return;
+        lastWrongTapRef.current = now;
+
         // ZERO-FRUSTRATION gentle wobble & friendly redirect
         audioManager.playGentleWobble();
         setWobbleLetter(chosen);
@@ -352,7 +372,7 @@ export const FeedMonsterMode: React.FC<FeedMonsterModeProps> = ({
             <motion.button
               key={`${round.target}-${choiceId}`}
               type="button"
-              onClick={(e) => handleCardTap(choiceId, e)}
+              onClick={(e) => void handleCardTap(choiceId, e)}
               initial={{ scale: 0.8, opacity: 0, y: 20 }}
               animate={
                 isFlying

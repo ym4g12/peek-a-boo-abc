@@ -186,7 +186,7 @@ export const PeekABooMode: React.FC<PeekABooModeProps> = ({
 
   const handleContainerTap = () => {
     if (isSuspended) return;
-    audioManager.unlock();
+    audioManager.unlock(true);
 
     if (tapCount === 0) {
       // First tap: exciting crack / peek!
@@ -210,7 +210,7 @@ export const PeekABooMode: React.FC<PeekABooModeProps> = ({
 
   const handleCardTap = () => {
     if (isSuspended) return;
-    audioManager.unlock();
+    audioManager.unlock(true);
     setBounceKey((k) => k + 1);
     audioManager.playXylophone();
     void audioManager.speakLetterPhonics(letter, settings);
@@ -227,7 +227,7 @@ export const PeekABooMode: React.FC<PeekABooModeProps> = ({
 
   const handleNext = () => {
     if (isSuspended) return;
-    audioManager.unlock();
+    audioManager.unlock(true);
     audioManager.playPop(3);
     audioManager.stopSpeech();
 

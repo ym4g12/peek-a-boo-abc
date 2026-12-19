@@ -1,6 +1,25 @@
-import type { AppSettings, GlobalPraiseSlot, LetterId } from '../types';
+import type {
+  AppSettings,
+  CountingMax,
+  GlobalPraiseSlot,
+  LanguageMode,
+  LetterId,
+  ModuleId,
+} from '../types';
 
 export const DEFAULT_BABY_NAME = 'Michael';
+
+export const MAX_HOME_MODULES = 3;
+
+export const DEFAULT_ENABLED_MODULES: ModuleId[] = [
+  'abc',
+  'color_shape',
+  'animals_vehicles',
+];
+
+export const DEFAULT_LANGUAGE_MODE: LanguageMode = 'bilingual';
+
+export const DEFAULT_COUNTING_MAX: CountingMax = 3;
 
 /**
  * Michael's starter letter pool:
@@ -29,4 +48,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   monsterChoices: 2,
   sleepLimit: '5min',
   customWords: {},
+  enabledModules: [...DEFAULT_ENABLED_MODULES],
+  languageMode: DEFAULT_LANGUAGE_MODE,
+  countingMax: DEFAULT_COUNTING_MAX,
 };

@@ -15,11 +15,13 @@ export const BackupTab: React.FC = () => {
   );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const photoCount = Object.keys(media.photoUrls).length;
+  const photoCount =
+    Object.keys(media.photoUrls).length + Object.keys(media.modulePhotoUrls).length;
   const audioCount =
     media.wordAudioLetters.length +
     media.letterPraiseLetters.length +
-    media.globalPraiseSlots.length;
+    media.globalPraiseSlots.length +
+    media.moduleAudioKeys.length;
 
   const handleExport = async () => {
     setBusy(true);
@@ -29,7 +31,7 @@ export const BackupTab: React.FC = () => {
       triggerJsonDownload(pkg);
       setMessage({
         type: 'ok',
-        text: `导出成功！已打包 ${photoCount} 张照片、${audioCount} 段家长录音与当前配置。`,
+        text: `导出成功！已打包 ${photoCount} 张照片、${audioCount} 段家长录音与全部模块/语言配置。`,
       });
     } catch {
       setMessage({ type: 'err', text: '导出失败，请稍后重试。' });
@@ -50,7 +52,7 @@ export const BackupTab: React.FC = () => {
       await reloadFromBackup(importedSettings);
       setMessage({
         type: 'ok',
-        text: `导入成功！已同步「${importedSettings.babyName}」的字母开关、照片与全部家长录音。`,
+        text: `导入成功！已同步「${importedSettings.babyName}」的模块与语言配置、自家照片及家长录音（完全兼容旧版 ABC 备份）。`,
       });
     } catch (err) {
       setMessage({
@@ -70,8 +72,8 @@ export const BackupTab: React.FC = () => {
         <div className="text-xs leading-relaxed text-[#296354]">
           <p className="font-display text-sm font-bold">100% 本地隐私保护</p>
           <p className="mt-0.5">
-            所有宝宝/家庭照片与家长录音仅存储在本机浏览器的 IndexedDB 中，不会向任何外部服务器上传。
-            更换手机或同步到 iPad 时，请使用下方本地备份文件，通过微信或 AirDrop 传输即可。
+            所有宝宝/家人照片与家长录音仅存储在本机浏览器的 IndexedDB 中，绝不上传任何服务器。
+            支持导出含全 7 模块素材的本地定制包，也完全向后兼容旧版 ABC 备份文件。
           </p>
         </div>
       </div>
@@ -80,9 +82,9 @@ export const BackupTab: React.FC = () => {
       <div className="grid grid-cols-3 gap-2.5 text-center">
         <div className="rounded-2xl border-2 border-[#EFE3CE] bg-white p-3">
           <p className="font-display text-2xl font-bold text-[#FF9E64]">
-            {settings.unlockedLetters.length}
+            {settings.enabledModules.length} / 7
           </p>
-          <p className="text-xs font-semibold text-ink-soft">已解锁字母</p>
+          <p className="text-xs font-semibold text-ink-soft">首页开启模块</p>
         </div>
         <div className="rounded-2xl border-2 border-[#EFE3CE] bg-white p-3">
           <p className="font-display text-2xl font-bold text-[#4E97CC]">
@@ -107,7 +109,7 @@ export const BackupTab: React.FC = () => {
           className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#FF9E64] px-5 py-3.5 font-display text-base font-bold text-white shadow-sm hover:bg-[#EE8C52] disabled:opacity-50"
         >
           <Download className="h-5 w-5" />
-          <span>{busy ? '处理中...' : '导出定制包（.json）'}</span>
+          <span>{busy ? '处理中...' : '导出完整定制包（.json）'}</span>
         </button>
 
         <input
@@ -125,7 +127,7 @@ export const BackupTab: React.FC = () => {
           className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#5CA4DC] bg-[#EEF6FC] px-5 py-3.5 font-display text-base font-bold text-[#2F6EA3] hover:bg-[#E0EFFA] disabled:opacity-50"
         >
           <Upload className="h-5 w-5" />
-          <span>导入定制包（.json）</span>
+          <span>导入定制包（兼容 v1 / v2 .json）</span>
         </button>
 
         {message && (
