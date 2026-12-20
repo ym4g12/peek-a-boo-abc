@@ -6,7 +6,6 @@ for the 7-in-1 Wonder Park PWA using Microsoft Edge TTS (edge-tts).
 Voices:
   - English: en-US-AnaNeural (warm child-friendly voice, rate -12%)
   - Chinese: zh-CN-XiaoyiNeural (natural gentle voice, rate -10%)
-  - Melodic ABC Song: en-US-AnaNeural with per-note musical pitch offsets (C4..A4)
 
 Edge TTS natively outputs lightweight 24kHz 48kbps mono MP3s (~8-14 KB per short clip),
 keeping total PWA bundle fast on mobile networks.
@@ -14,7 +13,6 @@ keeping total PWA bundle fast on mobile networks.
 Usage:
     python scripts/generate_audio.py
     python scripts/generate_audio.py --only-modules
-    python scripts/generate_audio.py --only-sing --force
     python scripts/generate_audio.py --only-praise --name Michael --force
 """
 
@@ -39,43 +37,6 @@ class AudioJob:
     voice: str
     rate: str
     pitch: str = "+0Hz"
-
-
-# Musical pitch offsets matching the C-major ABC Song (Twinkle Twinkle melody)
-ABC_SONG_PITCH_TABLE = {
-    # C4
-    "a": ("-28Hz", "+8%"),
-    "b": ("-28Hz", "+8%"),
-    "p": ("-28Hz", "+4%"),
-    "z": ("-28Hz", "+2%"),
-    # D4 (L-M-N-O are slightly snappier to match the classic rhythm)
-    "l": ("-8Hz", "+26%"),
-    "m": ("-8Hz", "+26%"),
-    "n": ("-8Hz", "+26%"),
-    "o": ("-8Hz", "+26%"),
-    "v": ("-8Hz", "+6%"),
-    # E4
-    "j": ("+16Hz", "+8%"),
-    "k": ("+16Hz", "+8%"),
-    "t": ("+16Hz", "+8%"),
-    "u": ("+16Hz", "+8%"),
-    "y": ("+16Hz", "+6%"),
-    # F4
-    "h": ("+32Hz", "+8%"),
-    "i": ("+32Hz", "+8%"),
-    "s": ("+32Hz", "+6%"),
-    "x": ("+32Hz", "+6%"),
-    # G4
-    "c": ("+54Hz", "+8%"),
-    "d": ("+54Hz", "+8%"),
-    "g": ("+54Hz", "+4%"),
-    "q": ("+54Hz", "+8%"),
-    "r": ("+54Hz", "+8%"),
-    "w": ("+54Hz", "+10%"),
-    # A4
-    "e": ("+76Hz", "+8%"),
-    "f": ("+76Hz", "+8%"),
-}
 
 
 def build_praise_jobs(baby_name: str, en_voice: str, en_rate: str) -> List[AudioJob]:
@@ -125,23 +86,6 @@ def build_abc_jobs(en_voice: str, en_rate: str) -> List[AudioJob]:
     for filename, text in system_lines.items():
         jobs.append(AudioJob(AUDIO_DIR / "system" / filename, text, en_voice, en_rate))
 
-    return jobs
-
-
-def build_sing_jobs(en_voice: str) -> List[AudioJob]:
-    """Melodic pitch-tuned letter clips for the ABC Song (public/audio/sing/{a..z}.mp3)."""
-    jobs: List[AudioJob] = []
-    for ch in "abcdefghijklmnopqrstuvwxyz":
-        pitch, rate = ABC_SONG_PITCH_TABLE[ch]
-        jobs.append(
-            AudioJob(
-                AUDIO_DIR / "sing" / f"{ch}.mp3",
-                f"{ch.upper()}!",
-                en_voice,
-                rate,
-                pitch=pitch,
-            )
-        )
     return jobs
 
 
@@ -344,24 +288,18 @@ async def main() -> None:
     parser.add_argument("--concurrency", type=int, default=6, help="Concurrent TTS requests")
     parser.add_argument("--force", action="store_true", help="Overwrite existing MP3 files")
     parser.add_argument("--only-praise", action="store_true", help="Only regenerate English praise clips")
-    parser.add_argument("--only-sing", action="store_true", help="Only generate melodic ABC sing clips")
-    parser.add_argument("--only-modules", action="store_true", help="Only generate new modules + sing clips")
+    parser.add_argument("--only-modules", action="store_true", help="Only generate new bilingual module clips")
     args = parser.parse_args()
 
     jobs: List[AudioJob] = []
     if args.only_praise:
         jobs = build_praise_jobs(args.name, args.voice, args.rate)
-    elif args.only_sing:
-        jobs = build_sing_jobs(args.voice)
     elif args.only_modules:
-        jobs = build_sing_jobs(args.voice) + build_module_jobs(
-            args.voice, args.rate, args.zh_voice, args.zh_rate
-        )
+        jobs = build_module_jobs(args.voice, args.rate, args.zh_voice, args.zh_rate)
     else:
         jobs = (
             build_praise_jobs(args.name, args.voice, args.rate)
             + build_abc_jobs(args.voice, args.rate)
-            + build_sing_jobs(args.voice)
             + build_module_jobs(args.voice, args.rate, args.zh_voice, args.zh_rate)
         )
 

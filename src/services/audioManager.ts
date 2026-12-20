@@ -22,46 +22,8 @@ const PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1
 // Warm lower-register C-major pentatonic keys for the Rainbow Xylophone (C4, D4, E4, G4, A4, C5)
 const XYLOPHONE_KEYS_HZ = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25];
 
-interface TrimmedAudioBuffer {
-  buffer: AudioBuffer;
-  trimStart: number;
-  trimDuration: number;
-}
-
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
-}
-
-/**
- * Scans decoded PCM samples to trim dead leading/trailing silence added by TTS encoders.
- * Ensures sung letters hit crisply on the musical beat with zero awkward dead air.
- */
-function computeTrimBounds(buffer: AudioBuffer): TrimmedAudioBuffer {
-  const data = buffer.getChannelData(0);
-  const sampleRate = buffer.sampleRate;
-  const len = data.length;
-  const startThreshold = 0.014;
-  const endThreshold = 0.01;
-
-  let startSample = 0;
-  for (let i = 0; i < len; i += 1) {
-    if (Math.abs(data[i]) >= startThreshold) {
-      startSample = Math.max(0, i - Math.floor(sampleRate * 0.02));
-      break;
-    }
-  }
-
-  let endSample = len;
-  for (let i = len - 1; i > startSample; i -= 1) {
-    if (Math.abs(data[i]) >= endThreshold) {
-      endSample = Math.min(len, i + Math.floor(sampleRate * 0.06));
-      break;
-    }
-  }
-
-  const trimStart = startSample / sampleRate;
-  const trimDuration = Math.max(0.18, (endSample - startSample) / sampleRate);
-  return { buffer, trimStart, trimDuration };
 }
 
 class AudioManager {
@@ -75,12 +37,6 @@ class AudioManager {
   private lullabyTimer: number | null = null;
   private cachedEnVoice: SpeechSynthesisVoice | null = null;
   private cachedZhVoice: SpeechSynthesisVoice | null = null;
-
-  // Web Audio buffer cache & active voice source (used by melodic ABC song)
-  private singBufferCache = new Map<string, TrimmedAudioBuffer>();
-  private singBufferPending = new Map<string, Promise<TrimmedAudioBuffer | null>>();
-  private activeVoiceSource: AudioBufferSourceNode | null = null;
-  private activeVoiceStopResolve: (() => void) | null = null;
 
   constructor() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -168,21 +124,6 @@ class AudioManager {
   public stopSpeech(): void {
     this.playToken += 1;
     this.isAudioElBusy = false;
-
-    if (this.activeVoiceSource) {
-      try {
-        this.activeVoiceSource.onended = null;
-        this.activeVoiceSource.stop();
-      } catch {
-        // ignore
-      }
-      this.activeVoiceSource = null;
-    }
-    if (this.activeVoiceStopResolve) {
-      const fn = this.activeVoiceStopResolve;
-      this.activeVoiceStopResolve = null;
-      fn();
-    }
 
     if (this.audioEl) {
       try {
@@ -695,203 +636,6 @@ class AudioManager {
     }
 
     return this.playMp3OrSpeak(`system/${clip}.mp3`, enMap[clip], token, 'en-US');
-  }
-
-  // =========================================================================
-  // Melodic ABC Song Engine (Trimmed Web Audio Vocal + Warm Chord Harmony)
-  // =========================================================================
-
-  private async loadTrimmedSingBuffer(letter: LetterId): Promise<TrimmedAudioBuffer | null> {
-    const low = letter.toLowerCase();
-    const cached = this.singBufferCache.get(low);
-    if (cached) return cached;
-
-    const pending = this.singBufferPending.get(low);
-    if (pending) return pending;
-
-    const task = (async (): Promise<TrimmedAudioBuffer | null> => {
-      const ctx = this.ensureContext();
-      if (!ctx) return null;
-
-      // Prefer pitch-tuned sing/{a..z}.mp3, fall back to letters/{a..z}_name.mp3
-      const candidates = [`./audio/sing/${low}.mp3`, `./audio/letters/${low}_name.mp3`];
-      for (const url of candidates) {
-        try {
-          const resp = await fetch(url);
-          if (!resp.ok) continue;
-          const arrayBuf = await resp.arrayBuffer();
-          const audioBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
-          const trimmed = computeTrimBounds(audioBuf);
-          this.singBufferCache.set(low, trimmed);
-          return trimmed;
-        } catch {
-          // try next candidate
-        }
-      }
-      return null;
-    })();
-
-    this.singBufferPending.set(low, task);
-    const res = await task;
-    this.singBufferPending.delete(low);
-    return res;
-  }
-
-  /** Preload upcoming letters so the ABC song plays with zero network jitter on mobile */
-  public preloadSingLetters(letters: LetterId[]): void {
-    for (const letter of letters) {
-      if (!this.singBufferCache.has(letter.toLowerCase())) {
-        void this.loadTrimmedSingBuffer(letter);
-      }
-    }
-  }
-
-  /**
-   * Plays a rich warm celesta/marimba melody note plus gentle chord harmony for the ABC Song.
-   */
-  public playAbcSongNote(
-    midiNote: number,
-    chordMidis: number[],
-    durationSec = 0.85,
-  ): void {
-    this.unlock(false);
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-
-    // 1. Soft warm accompaniment chord (one octave lower, gentle pad)
-    for (const chordMidi of chordMidis) {
-      const cOsc = ctx.createOscillator();
-      const cGain = ctx.createGain();
-      cOsc.type = 'sine';
-      cOsc.frequency.setValueAtTime(midiToFreq(chordMidi), now);
-      cGain.gain.setValueAtTime(0.0008, now);
-      cGain.gain.linearRampToValueAtTime(0.075, now + 0.03);
-      cGain.gain.exponentialRampToValueAtTime(0.0008, now + durationSec * 1.15);
-      cOsc.connect(cGain);
-      cGain.connect(ctx.destination);
-      cOsc.start(now);
-      cOsc.stop(now + durationSec * 1.2);
-    }
-
-    // 2. Clear singing melody note (fundamental + warm octave bell shimmer)
-    const freq = midiToFreq(midiNote);
-    const lead = ctx.createOscillator();
-    const overtone = ctx.createOscillator();
-    const leadGain = ctx.createGain();
-    const overGain = ctx.createGain();
-
-    lead.type = 'triangle';
-    lead.frequency.setValueAtTime(freq, now);
-
-    overtone.type = 'sine';
-    overtone.frequency.setValueAtTime(freq * 2, now);
-
-    leadGain.gain.setValueAtTime(0.001, now);
-    leadGain.gain.linearRampToValueAtTime(0.24, now + 0.018);
-    leadGain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
-
-    overGain.gain.setValueAtTime(0.08, now);
-    overGain.gain.exponentialRampToValueAtTime(0.0008, now + durationSec * 0.5);
-
-    lead.connect(leadGain);
-    overtone.connect(overGain);
-    overGain.connect(leadGain);
-    leadGain.connect(ctx.destination);
-
-    lead.start(now);
-    overtone.start(now);
-    lead.stop(now + durationSec + 0.05);
-    overtone.stop(now + durationSec * 0.55);
-  }
-
-  /**
-   * Plays one musical step of the ABC Song:
-   * - Plays melodic celesta + chord harmony immediately
-   * - Plays trimmed, pitch-tuned vocal letter clip and AWAITS completion so NO letter is ever cut off!
-   */
-  public async playSungLetter(
-    letter: LetterId,
-    midiNote: number,
-    chordMidis: number[],
-    noteDurationSec: number,
-    withVoice: boolean,
-  ): Promise<{ vocalDurationMs: number; cancelled: boolean }> {
-    this.unlock(false);
-    this.stopSpeech();
-    const token = this.playToken;
-
-    this.playAbcSongNote(midiNote, chordMidis, noteDurationSec);
-
-    if (!withVoice) {
-      return { vocalDurationMs: 0, cancelled: false };
-    }
-
-    const trimmed = await this.loadTrimmedSingBuffer(letter);
-    if (token !== this.playToken) {
-      return { vocalDurationMs: 0, cancelled: true };
-    }
-
-    const ctx = this.ensureContext();
-    if (trimmed && ctx) {
-      return new Promise((resolve) => {
-        if (token !== this.playToken) {
-          resolve({ vocalDurationMs: 0, cancelled: true });
-          return;
-        }
-
-        const now = ctx.currentTime;
-        const src = ctx.createBufferSource();
-        const gain = ctx.createGain();
-        src.buffer = trimmed.buffer;
-
-        // Smooth 15ms fade-in & 30ms fade-out so syllables sound silky with zero pops
-        const dur = trimmed.trimDuration;
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(1.0, now + Math.min(0.015, dur * 0.2));
-        gain.gain.setValueAtTime(1.0, now + Math.max(0.02, dur - 0.035));
-        gain.gain.linearRampToValueAtTime(0.001, now + dur);
-
-        src.connect(gain);
-        gain.connect(ctx.destination);
-
-        let settled = false;
-        const done = (cancelled: boolean) => {
-          if (settled) return;
-          settled = true;
-          if (this.activeVoiceSource === src) {
-            this.activeVoiceSource = null;
-            this.activeVoiceStopResolve = null;
-          }
-          resolve({ vocalDurationMs: Math.round(dur * 1000), cancelled });
-        };
-
-        this.activeVoiceSource = src;
-        this.activeVoiceStopResolve = () => done(true);
-        src.onended = () => done(token !== this.playToken);
-
-        try {
-          src.start(now, trimmed.trimStart, dur);
-        } catch {
-          done(false);
-        }
-      });
-    }
-
-    // Fallback: HTMLAudioElement (still awaited cleanly so it never gets cut off!)
-    const startMs = performance.now();
-    const low = letter.toLowerCase();
-    const ok = await this.playMp3OrSpeak(
-      `letters/${low}_name.mp3`,
-      `${letter}!`,
-      token,
-      'en-US',
-    );
-    return {
-      vocalDurationMs: Math.round(performance.now() - startMs),
-      cancelled: !ok || token !== this.playToken,
-    };
   }
 
   // =========================================================================
